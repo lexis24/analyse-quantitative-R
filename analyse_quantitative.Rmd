@@ -1,0 +1,446 @@
+---
+title: "Untitled"
+author: "Groupe"
+date: "2024-07-25"
+output:
+  word_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+## INTRODUCTION
+Comprendre les variations des prix des parcelles est essentiel pour les investisseurs, les décideurs et les économistes, surtout dans un pays en développement comme le Burkina Faso. Cette étude vise à évaluer les prix des parcelles au Burkina Faso entre 2018 et 2024 en utilisant la méthode hédonique.Cette dernière est un outil qui permet de décomposer le prix des parcelles en fonction de leurs caractéristiques, comme la taille, la localisation, et l'accès aux services. En appliquant cette méthode, nous espérons obtenir un indice de prix qui reflète les variations du marché immobilier au Burkina Faso. Les résultats de cette étude fourniront des informations précieuses pour mieux comprendre les tendances des prix des terrains entre 2018 et 2024.
+
+
+## I.	Choix du modèle hédonique
+A travers nos différentes lectures, nous avons pris connaissances de deux grandes familles de méthodes : les méthodes directes et les méthodes indirectes. En ce qui concerne les méthodes directes, nous avons la méthode des caractéristiques et la méthode des temps fictifs. Quant aux méthodes indirectes, nous avons la méthode d’imputation et la méthode de révision des prix. Etant donné que la méthode des caractéristiques est basée sur une équation de régression qui fait du prix, une fonction des caractéristiques des parcelles, notre choix s’est tourné vers cette méthode car nous voulons modéliser les prix des parcelles en fonction de ses caractéristiques (Site, superficie, coût du mètre carré, la présence d’eau et/ou d’électricité, le plan et/ou l’attestation étant établis, l’usage, la valeur de la taxe de jouissance…). Cette modélisation permettra par la suite de calculer un indice des prix de Laspeyres ou de Paasche.
+Concernant les variables, celles que nous avons retenus pour notre analyse sont :le cout, la superficie, le site, l’usage et l’attestation établie ou non. En effet, en se basant sur la littérature et nos connaissances personnelles, nous avons jugé que ces variables sont les plus pertinentes pour notre étude car, les prix des parcelles sont évalués au prix du m², de ce fait la superficie détermine le prix de la parcelle. Par ailleurs l'usage d'une parcelle influence directement sa valeur économique. Par exemple, une parcelle destinée à un usage résidentiel peut avoir une valeur différente de celle destinée à un usage commercial ou agricole en raison des différences de demande et de potentiel de revenus. Quant au site, il joue un rôle très important car une parcelle à Ouaga 2000 (qui est un quartier huppé) a un prix très différent qu’une parcelle de même superficie à Cissin. De même une attestation de propriété ou un titre foncier officialise et légalise la possession d'une parcelle, ce qui réduit les risques de litiges. Les acheteurs potentiels sont souvent prêts à payer plus pour une parcelle dont la propriété est clairement définie et protégée par la loi.
+Aussi, nous avons remarqué que les variables de présence de SONABEL et celle de l’ONEA prennent une seule modalité (Oui). Donc il n’est pas pertinent de les inclure dans notre modèle malgré le fait qu’elles sont très importantes dans l’évaluation du prix des parcelles.
+
+
+## II)Importation des donnees "Parcelles"
+
+```{r}
+library(readr)
+Parcelles <- read_delim("C:/Users/USER/Desktop/Econometrie des variables quanti/TP_Var quanti/wetransfer_projet_2024-etudiants-zip_2024-07-03_1420/Projet_2024 -Etudiants/Projet_2024 -Etudiants/Parcelles.csv", 
+                         delim = ";", escape_double = FALSE, col_types = cols(Superficie = col_number(), 
+                                                                              Cout_m2 = col_number(), COUT = col_number(), 
+                                                                              Taxe_Jouissance = col_character(), 
+                                                                              Type_option = col_character(), `Date vente` = col_date(format = "%d/%m/%Y"), 
+                                                                              `Date fin contrat` = col_date(format = "%d/%m/%Y")), 
+                         trim_ws = TRUE)
+ View(Parcelles)
+library(dplyr)
+Parcelles1<-mutate(Parcelles,annee=format(Parcelles$`Date vente`, "%Y"))
+base_finale <- filter(Parcelles1, COUT!=0,Cout_m2!=0)
+```
+
+## III)Analyse descriptives des données
+```{r}
+library(questionr)
+table(base_finale$Site)
+summary(base_finale$Cout_m2)
+```
+Le site le plus représenté dans notre base est Silmiougou et le moins représenté est secteur 16 de ouaga
+La parcelle la plus chère coute 190000 au m² et la moins chère 3000. La moyenne des couts au m² est 32867
+```{r}
+summary(base_finale$Superficie)
+```
+En moyenne, la superficie des parcelles est de 535.8 m²
+
+```{r}
+library(ggplot2)
+
+
+ggplot(base_finale) +
+  aes(x = Usage) +
+  geom_bar(fill = "#EF562D") +
+  theme_dark() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  geom_text(stat='count', aes(label=..count..), vjust=-0.5, color="white")
+
+
+```
+Les parcelles pour l'habitation sont les plus nombreuses avec 1169 observations et suivie des habitations à l'angle.
+
+*Fréquence des variables catégorielles*
+
+```{r}
+prop.table(table(base_finale$Site))*100
+prop.table(table(base_finale$Usage))*100
+prop.table(table(base_finale$`attestation etablie`))*100
+prop.table(table(base_finale$`plan etablie`))*100
+```
+
+
+
+EQUATION DU MODELE:
+Cout=ASuperficie+BUsage+Cattestation_etablie+DSite
+
+
+*Nous allons utiliser la methode des caractéristiques et pour cela nous allons scinder notre base de la façon suivante afin d'estimer le modèle pour chaque année*
+
+```{r}
+base2018 <- filter(Parcelles1, annee==2018, COUT!=0,Cout_m2!=0)
+base2019 <- filter(Parcelles1, annee==2019,COUT!=0,Cout_m2!=0)
+base2020 <- filter(Parcelles1, annee==2020,COUT!=0,Cout_m2!=0)
+base2021 <- filter(Parcelles1, annee==2021,COUT!=0,Cout_m2!=0)
+base2022 <- filter(Parcelles1, annee==2022,COUT!=0,Cout_m2!=0)
+base2023 <- filter(Parcelles1, annee==2023,COUT!=0,Cout_m2!=0)
+base2024 <- filter(Parcelles1, annee==2024,COUT!=0,Cout_m2!=0)
+```
+## Estimation du modèle pour chaque période
+
+*Estimation du modèle pour 2018*
+```{r}
+modele2018<-lm(COUT~Superficie + as.factor(`attestation etablie`) + as.factor(Usage)+ as.factor(Site),data=base2018)
+summary(modele2018)
+```
+
+*Estimation du modèle pour 2019*
+```{r}
+modele2019<-lm(COUT~Superficie + as.factor(Site) + as.factor(Usage) + as.factor(`attestation etablie`), data = base2019)
+summary(modele2019)
+```
+
+*Estimation pour le modele 2020*
+```{r}
+modele2020<-lm(COUT~Superficie + as.factor(Site) + as.factor(Usage) + as.factor(`attestation etablie`), data = base2020)
+summary(modele2020)
+```
+
+*Estimation du modele pour la periode 2021*
+```{r}
+modele2021<-lm(COUT~Superficie + as.factor(Site) + as.factor(Usage) + as.factor(`attestation etablie`), data = base2021)
+summary(modele2021)
+```
+
+*Estimation du modele pour la periode 2022*
+```{r}
+modele2022<-lm(COUT~Superficie + as.factor(Site) + as.factor(Usage) + as.factor(`attestation etablie`),data=base2022)
+summary(modele2022)
+```
+
+*Estimation du modèle 2023*
+```{r}
+modele2023<-lm(COUT~Superficie + as.factor(Site) + as.factor(Usage) + as.factor(`attestation etablie`), data = base2023)
+summary(modele2023)
+```
+
+*Estimation du modèle 2024*
+```{r}
+modele2024<-lm(COUT~Superficie + as.factor(Site) + as.factor(Usage), data = base2024)
+summary(modele2024)
+```
+
+## Pour chaque modèle nous allons chercher à vérifier l'homoscédasticité,l'autocorrelation et la normalité des résidus
+```{r}
+library(performance)
+check_heteroscedasticity(modele2018)
+check_heteroscedasticity(modele2019)
+check_heteroscedasticity(modele2020)
+check_heteroscedasticity(modele2021)
+check_heteroscedasticity(modele2022)
+check_heteroscedasticity(modele2023)
+check_heteroscedasticity(modele2024)
+check_autocorrelation(modele2018)
+check_autocorrelation(modele2019)
+check_autocorrelation(modele2020)
+check_autocorrelation(modele2021)
+check_autocorrelation(modele2022)
+check_autocorrelation(modele2023)
+check_autocorrelation(modele2024)
+check_normality(modele2018)
+check_normality(modele2019)
+check_normality(modele2020)
+check_normality(modele2021)
+check_normality(modele2022)
+check_normality(modele2023)
+check_normality(modele2024)
+```
+
+## Dans chacun des modèles,aucune des hypothèses n'est vérifiée.Pour cela nous allons utiliser la methode de transformation de Box-Cox pour rendre les modèles homoscédastiques
+
+*La période 2018*
+
+a) Box-Cox sur le coût dans la periode 2018
+```{r}
+library(MASS)
+boxcox_result <- boxcox(modele2018, lambda = seq(-1,-0.99,by = 0.2))
+lambda_optimal2018 <- boxcox_result$x[which.max(boxcox_result$y)]
+lambda_optimal2018  ### On obtient ainsi lamda qui servira à transfprmer la varaible COUT
+base2018$COUT_transforme <- (base2018$COUT^lambda_optimal2018 - 1) / lambda_optimal2018
+modele2018_final<-lm(COUT_transforme~Superficie+as.factor(Site)+as.factor(Usage)+as.factor(`attestation etablie`)+as.factor(Type_option),data=base2018)
+summary(modele2018_final)
+
+
+```
+
+b) On va donc vérifier les hypothèses du nouveau modèle  qu'on a obtenu pour la période 2018
+```{r}
+check_heteroscedasticity(modele2018_final)
+check_autocorrelation(modele2018_final)
+check_normality(modele2018_final)
+check_collinearity(modele2018_final)
+qqnorm(residuals(modele2018_final))
+qqline(residuals(modele2018_final))
+```
+Soit λ=lambda_optima
+COUT=-λ/(1-coefficient)
+Superficie : Le coefficient pour `Superficie` est très significatif(p-value=0.000105<5%) et indique que chaque unité supplémentaire de superficie augmente COUT_transforme de 1.936e-11. Cela suggère que `Superficie` a un effet très faible mais significatif sur `COUT_transforme`.On doit doit enlever l’effet de Box-Cox sur COUT pour percevoir son changement après une unité supplementaire de la superficie.On sait que COUT_transforme= COUT^lambda_optimal - 1) / lambda_optimal.Dans notre cas lambda_optimal=λ=-1.Donc en tirant le COUT on trouve 1/(1-COUT_transforme).Ainsi dans notre cas chaque unité suppelmentaire de la superficie aumgente le COUT de (1/1-1.936e-11=1) unité soit une unité.Alors on peut donc dire que chaque unité supplementaire de la superficie augmente le COUT d’une unité.On fera pareil pour les autres interpretations en fonction de lambda.
+Aussi, on peut voir que `HABITATION` et `HABITATION ANGLE` sont significativement différents de la catégorie de référence (COMMERCE) avec de p-value 0.00600 et 0.00234 respectivement. Ces variables ont un effet négatif sur `COUT_transforme`, ce qui indique que les coûts associés à ces usages sont plus bas de près d’une unité par rapport à la catégorie « COMMERCE »
+
+De facon globale le modele est significatif et assez ajusté ce qui signifie que 50.1% de la variance dans le coût transformé est expliquée par les variables indépendantes du modèle
+
+*La période 2019*
+
+a)Box-Cox sur le coût de la periode 2019
+```{r}
+
+boxcox_result <- boxcox(modele2019, lambda = seq(-1,-0.99,by = 0.2))
+lambda_optimal2019<- boxcox_result$x[which.max(boxcox_result$y)]
+lambda_optimal2019 ### On obtient ainsi lambda qui servira à transfprmer la varaible COUT
+base2019$COUT_transforme <- (base2019$COUT^lambda_optimal2019 - 1) / lambda_optimal2019
+modele2019_final<-lm(COUT_transforme~Superficie+as.factor(Site)+as.factor(Usage)+as.factor(`attestation etablie`),data=base2019)
+summary(modele2019_final)
+```
+b)On vérifie donc les hypothèses pour ce nouveau modele pour la periode 2019
+```{r}
+check_heteroscedasticity(modele2019_final)
+check_autocorrelation(modele2019_final)
+check_normality(modele2019_final)
+check_collinearity(modele2019_final)
+qqnorm(residuals(modele2019_final))
+qqline(residuals(modele2019_final))
+
+```
+
+Le modele est globalement significatif (p-value= 9.053e-15<5%) et bien ajusté car 57,6% du COUT_transformé est expliqué.
+Chaque unité supplémentaire de la superficie fait augmenter le « COUT » de 0.99 toutes choses egales par ailleurs. Le site et l’usage également ont un éffet significatif sur le COUT.Pour le site le fait que le terrain de trouve à OUAGA 2000 - SITE AA fait augmenter le « COUT » du terrain de 1 et le fait que le terrain soit au « SECTEUR 16 OUAGA » diminue le prix du terrain de 1 par rapport à un terrain qui est à OUAGA 2000 - SITE A. Les couts associes aux usages « COMMERCE ANGLE » ; « COMMUNAUTAIRE » et « HABITATION ANGLE » sont plus bas de près d’une unité par rapport à la catégorie de référence « COMMERCE »
+
+*La periode 2020*
+
+a) Box-Cox sur la variable COUT 
+```{r}
+boxcox_result <- boxcox(modele2020, lambda = seq(-1,-0.99,by = 0.2))
+lambda_optimal2020<- boxcox_result$x[which.max(boxcox_result$y)]
+lambda_optimal2020 ### On obtient ainsi lambda qui servira à transformer la variable COUT
+base2020$COUT_transforme <- (base2020$COUT^lambda_optimal2020 - 1) / lambda_optimal2020
+modele2020_final<-lm(COUT_transforme~Superficie + as.factor(Site)+as.factor(Usage)+as.factor(`attestation etablie`),data=base2020)
+summary(modele2020_final)
+```
+*On vérifie les hypothèses pour ce nouveau modele pour la periode 2020*
+
+```{r}
+check_heteroscedasticity(modele2020_final)
+check_autocorrelation(modele2020_final)
+check_normality(modele2020_final)
+check_collinearity(modele2020_final)
+qqnorm(residuals(modele2020_final))
+qqline(residuals(modele2020_final))
+```
+Dans notre ajustement du modele 2020,d'une part, Le résumé indique que les résidus sont très petits, avec la médiane proche de zéro, ce qui suggère que le modèle s'ajuste bien aux données.La statistique F est de 6.157 avec une p-value de 1.07e−09, indiquant que le modèle dans son ensemble est statistiquement significatif.
+D'autre part,  Concernant les sites,aucun des coefficients n'est statistiquement significatif, ce qui signifie que les emplacements spécifiques n'ont pas d'impact significatif sur le coût par rapport au site CISSIN 2020 toutes choses egalespar ailleurs. En outre, la variable attestion_etablie n'a pas d'impact significatif sur le coût en 2020. Cependant, toute chose étant égal par ailleurs,au niveau de la superficie,Le coefficient est 1.728e−11 étant statistiquement significatif,suggère que à mesure que la surface augmente, le coût réél augmente légèrement(de 1/(1-1.728e−11)=1) et au niveau de l'usage, seul le type "HABITATION" est statistiquement significatif,son coefficient(-6.772e-08) indique que cet usage a un impact négatif significatif de 1/(1+6.772e-08)=0.9999999 sur le coût par rapport au type d'usage "commerce".
+
+
+*La période 2021*
+
+a)Box-Cox sur le COUT dans la période 2021
+```{r}
+boxcox_result <- boxcox(modele2021, lambda = seq(-1,-0.99,by = 0.2))
+lambda_optimal2021<- boxcox_result$x[which.max(boxcox_result$y)]
+lambda_optimal2021
+base2021$COUT_transforme <- (base2021$COUT^lambda_optimal2021 - 1) / lambda_optimal2021
+modele2021_final<-lm(COUT_transforme~Superficie + as.factor(Site)+as.factor(Usage)+as.factor(`attestation etablie`),data=base2021)
+summary(modele2021_final)
+```
+b)Vérification des hypothèses pour 2021
+
+```{r}
+check_heteroscedasticity(modele2021_final)
+check_autocorrelation(modele2021_final)
+check_normality(modele2021_final)
+check_collinearity(modele2021_final)
+qqnorm(residuals(modele2021_final))
+qqline(residuals(modele2021_final))
+```
+Dans notre ajustement du modele 2021,d'une part Le R² multiple est de 0.758, ce qui signifie que 75.8% de la variance dans le coût transformé est expliquée par les variables indépendantes du modèle.La statistique F est de 15.42 avec un p-value de 4.92e−15, indiquant que le modèle dans son ensemble est statistiquement significatif
+D'autre part, on remarque que aucun des coefficients des sites n'est statistiquement significatif, ce qui signifie que les emplacements spécifiques n'ont pas d'impact significatif sur le coût transformé par rapport à BASSINKO SITE - BA. Cependant,il existe des significativités au niveau des usages.Ainsi,toute chose étant égal par ailleurs, le cout de la parcelle diminue lorsque la parcelle est à usage communautaire et à par rapport à l'usage commercial. Idem pour l'usage "Habitation". Quant à la superficie,toute chose étant égal par ailleurs, son augmentation augmente le cout réel de facon significative mais d'une faible valeur (1/(1-5.022e-12)=1) dû à la transformation de boxcox
+
+*La période 2022*
+
+a)Box-Cox sur le COUT dans la période 2022
+
+```{r}
+boxcox_result <- boxcox(modele2022, lambda = seq(-1,1,by = 0.2))
+lambda_optimal2022 <- boxcox_result$x[which.max(boxcox_result$y)]
+lambda_optimal2022
+base2022$COUT_transforme <- (base2022$COUT^lambda_optimal2022 - 1) / lambda_optimal2022
+modele2022_final<-lm(COUT_transforme~Superficie + as.factor(Site)+as.factor(Usage)+as.factor(`attestation etablie`),data=base2022)
+summary(modele2022_final)
+```
+
+b)Vérification des hypothèses pour 2022
+
+```{r}
+check_heteroscedasticity(modele2022_final)
+check_autocorrelation(modele2022_final)
+check_normality(modele2022_final)
+check_collinearity(modele2022_final)
+qqnorm(residuals(modele2022_final))
+qqline(residuals(modele2022_final))
+```
+Le modèle de régression linéaire estimé est globalement significatif, comme l'indique le test F, qui rejette l'hypothèse nulle selon laquelle tous les coefficients sont nuls. Cela signifie qu'au moins un des coefficients est significativement différent de zéro, suggérant que les variables explicatives ont un impact sur le coût de la parcelle.
+Le pouvoir explicatif du modèle est élevé, avec un R² ajusté de 0.9002. Cela indique que le modèle explique environ 90% de la variation observée du coût de la parcelle, ce qui est un excellent niveau d'ajustement pour un modèle économétrique.
+Effets des Variables Explicatives
+Toutes choses étant égales par ailleurs ,En comparant les différents usages, nous observons que le coût de la parcelle est réduit de 1/(1-0.03302)=1.034148 unités pour un usage résidentiel (habitation) par rapport à un usage commercial. Cela indique que les parcelles destinées à l'habitation sont généralement moins coûteuses que celles destinées à un usage commercial. De plus le coût de la parcelle est plus élevé de 1/(1-0.0271)=1.027855 unités pour un usage classé comme "COMMERCE ANGLE 2 VOIES" par rapport à un usage commercial standard. Cela souligne que certaines catégories d'usage commercial peuvent entraîner des coûts significativement plus élevés.
+L'augmentation de la superficie d'un mètre carré est associée à une augmentation du coût de 8.620e-06 unités, avec une significativité au seuil de 5%. Cela suggère que, , la taille de la parcelle a un effet positif sur son coût.
+Pour ce qui est de l'emplacement, le coût de la parcelle est supérieur de 1/1-0.02795=0.97205 unités pour le site A à Ouaga 2000 par rapport à BASSINKO SITE - BA. Cela met en évidence l'importance de l'emplacement dans la détermination du coût des parcelles. Le fait que l’attestation soit établie est également significatif a un effet positif sur le cout de la parcelle
+
+
+*La période 2023*
+a)Box-Cox sur le cout dans la période 2023
+
+```{r}
+boxcox_result <- boxcox(modele2021, lambda = seq(-1,-0.99,by = 0.2))
+lambda_optimal2023<- boxcox_result$x[which.max(boxcox_result$y)]
+lambda_optimal2023
+base2023$COUT_transforme <- (base2023$COUT^lambda_optimal2021 - 1) / lambda_optimal2023
+modele2023_final<-lm(COUT_transforme~Superficie+as.factor(Site)+as.factor(Usage)+as.factor(`attestation etablie`),data=base2021)
+summary(modele2023_final)
+```
+
+b) Vérification des hypothèses pour 2023
+
+```{r}
+check_heteroscedasticity(modele2023_final)
+check_autocorrelation(modele2023_final)
+check_normality(modele2023_final)
+check_collinearity(modele2023_final)
+qqnorm(residuals(modele2023_final))
+qqline(residuals(modele2023_final))
+```
+Le modèle de régression linéaire est globalement significatif, comme le montre le test F, indiquant qu'au moins un coefficient est significatif et que les variables explicatives influencent le coût de la parcelle. Avec un R² ajusté de0.8542, le modèle explique environ 85.42% de la variation du coût, ce qui témoigne d'un excellent niveau d'ajustement.
+Effets des Variables Explicatives
+L'analyse indique qu'une augmentation de la superficie d'un mètre carré est associée à une augmentation du coût de 1/1-2.733e-10=1 unités, ce qui est statistiquement significatif au seuil de 5%. Cela signifie que, toutes choses étant égales par ailleurs, une parcelle plus grande coûte davantage, ce qui est conforme aux attentes dans le marché immobilier où la taille est souvent un facteur déterminant du prix
+Concernant l'emplacement, il est noté que le coût de la parcelle est inférieur de 1/1-2.353e-07=0.9999998 unités pour le site AA à Ouaga 2000 par rapport à BASSINKO SITE - BA. De même, le coût est également inférieur de 1/1-2.353e-07=0.9999998 unités pour le site Silmiougou par rapport à BASSINKO SITE - BA. Cela suggère que l'emplacement joue un rôle significatif dans la détermination des coûts, où certains sites sont moins chers que d'autres, probablement en raison de facteurs tels que l'accessibilité, les infrastructures environnantes, ou la demande locale
+
+
+*Période 2024*
+
+a) Box-Cox sur le cout dans la période 2024
+
+```{r}
+boxcox_result <- boxcox(modele2024, lambda = seq(-1,-0.99,by = 0.2))
+lambda_optimal2024<- boxcox_result$x[which.max(boxcox_result$y)]
+lambda_optimal2024
+base2024$COUT_transforme <- (base2024$COUT^lambda_optimal2021 - 1) / lambda_optimal2024
+modele2024_final<-lm(COUT_transforme~Superficie + as.factor(Site)+as.factor(Usage),data=base2024)
+summary(modele2024_final)
+```
+
+b) Verification des hypothèses pour 2024
+
+```{r}
+check_heteroscedasticity(modele2024_final)
+check_autocorrelation(modele2024_final)
+check_normality(modele2024_final)
+check_collinearity(modele2024_final)
+qqnorm(residuals(modele2018_final))
+qqline(residuals(modele2018_final))
+```
+Le modèle de régression linéaire estimé est globalement significatif, comme l'indique le test F, qui rejette l'hypothèse nulle selon laquelle tous les coefficients sont nuls. Cela signifie qu'au moins un des coefficients est significativement différent de zéro, suggérant que les variables explicatives ont un impact sur le coût de la parcelle.
+Le pouvoir explicatif du modèle est élevé, avec un R² ajusté de 0.9834,Cela indique que le modèle explique environ 98.34% de la variation observée du coût de la parcelle, ce qui est un bon niveau d'ajustement pour un modèle économétrique.
+Toutes choses égales par ailleurs ,le coût est également inférieur de 1/(1-2.822e-08)=1 unités pour le site Silmiougou par rapport à BASSINKO SITE – BA . En comparant les différents usages, nous observons que le coût de la parcelle est augmenté de 1/(1-3.007e-08)=1 unités pour un usage commercial (COMMERCE  A L'ANGLE) par rapport à un usage commercial
+
+##Tous les 7 modèles étant homoscédastiques;nous allons maintenant calculer les indices des prix des terrains entre deux années successives
+
+*Entre 2018 et 2019*
+
+```{r}
+prix_moyen_2018R2019 <- exp(mean((base2018$COUT^lambda_optimal2019 - 1) / lambda_optimal2019))###Moyenne des prix transformés pour 2018 (année de référence)
+prix_moyen_2019 <- exp(mean(base2019$COUT_transforme))   ##Moyenne des prix transformés pour 2019
+indice_prix_2019_2018 <- prix_moyen_2019/ prix_moyen_2018R2019 * 100 ##Calcul de l'indice des prix des terrains pour 2019 par rapport à 2018
+print(indice_prix_2019_2018)
+```
+Entre 2018 et 2019, les prix des parcelles ayant les mêmes caractéristiques non pas significativement varié.
+
+*Entre 2019 et 2020*
+
+```{r}
+prix_moyen_2019R2020 <- mean((base2019$COUT^lambda_optimal2020 - 1) / lambda_optimal2020)##Moyenne des prix transformés pour 2019 (année de référence)
+prix_moyen_2020 <- mean(base2020$COUT_transforme)
+indice_prix_2020_2019 <- prix_moyen_2020/ prix_moyen_2019R2020 * 100 ##Calcul de l'indice des prix des terrains pour 2020 par rapport à 2019
+print(indice_prix_2020_2019)
+
+```
+Entre 2020 et 2019, les prix des parcelles ayant les mêmes caractéristiques non pas significativement varié.
+
+*Entre 2020 et 2021*
+
+```{r}
+prix_moyen_2020R2021 <- mean((base2020$COUT^lambda_optimal2021 - 1) / lambda_optimal2021)##Moyenne des prix transformés pour 2019 (année de référence)
+prix_moyen_2021 <- mean(base2021$COUT_transforme)
+indice_prix_2021_2020 <- prix_moyen_2021/ prix_moyen_2020R2021 * 100 ##Calcul de l'indice des prix des terrains pour 2021 par rapport à 2020
+print(indice_prix_2021_2020)
+
+
+```
+Entre 2020 et 2021, les prix des parcelles ayant les mêmes caractéristiques non pas significativement varié.
+
+*Entre 2021 et 2022*
+
+```{r}
+prix_moyen_2021R2022 <- mean((base2021$COUT^lambda_optimal2022 - 1) / lambda_optimal2022)##Moyenne des prix transformés pour 2019 (année de référence)
+prix_moyen_2022 <- mean(base2022$COUT_transforme)
+indice_prix_2022_2021 <- prix_moyen_2022/ prix_moyen_2021R2022 * 100 ##Calcul de l'indice des prix des terrains pour 2021 par rapport à 2020
+print(indice_prix_2022_2021)
+```
+Entre 2021 et 2022, les prix des parcelles ayant les mêmes caractéristiques ont légèrement varié de façon significative. On observe une légère augmentation de 0.25% en 2022
+
+*Entre 2022 et 2023*
+
+```{r}
+prix_moyen_2022R2023 <- mean((base2022$COUT^lambda_optimal2023 - 1) / lambda_optimal2023)##Moyenne des prix transformés pour 2019 (année de référence)
+prix_moyen_2023 <- mean(base2023$COUT_transforme)
+indice_prix_2023_2022 <- prix_moyen_2023/ prix_moyen_2022R2023 * 100 ##Calcul de l'indice des prix des terrains pour 2021 par rapport à 2020
+print(indice_prix_2023_2022)
+```
+Entre 2022 et 2023, les prix des parcelles ayant les mêmes caractéristiques ont légèrement varié de façon significative. En 2023 les prix ont légèrement baissé de 0.01%
+
+*Entre 2023 et 2024*
+
+```{r}
+prix_moyen_2023R2024 <- mean((base2023$COUT^lambda_optimal2024 - 1) / lambda_optimal2024)##Moyenne des prix transformés pour 2019 (année de référence)
+prix_moyen_2024 <- mean(base2024$COUT_transforme)
+indice_prix_2024_2023 <- prix_moyen_2024/ prix_moyen_2023R2024 * 100 ##Calcul de l'indice des prix des terrains pour 2021 par rapport à 2020
+print(indice_prix_2024_2023)
+```
+Entre 2023 et 2024, les prix des parcelles ayant les mêmes caractéristiques non pas significativement varié.
+
+
+*Entre 2018 et 2024*
+
+```{r}
+indice_prix_2018_2024 <- prix_moyen_2024/ prix_moyen_2018R2019 * 100 ##Calcul de l'indice des prix des terrains pour 2024 par rapport à 2018
+indice_prix_2018_2024
+```
+Entre 2018 et 2024, le prix des parcelles ayant les mêmes caractéristique a significativement baissé de 63.21%
+
+
+
+```{r}
+qqnorm(residuals(modele2018_final))
+qqline(residuals(modele2018_final))
+```
+
+
+
+
+
+## CONCLUSION
+
+Au terme de notre étude,on remarque que les prix des parcelles n'ont pas trop évolué entre les années successives (2018 et 2019,2019 et 2020, ...). Par contre en 2018 et 2024 nous avons une grosse baisse de 63.21%. Cependant,La principale difficulté rencontré reside au sein de la validation des différents modeles avec la persistence de l'autocorrélation malgré nos recherches intenses sur les moyen de correction comme: **Ajout de termes de retard**,**l'utilisation des modèles autorégressifs pour capturer la structure de dépendance dans les résidus**, **l'utilisation des modèles linéaires mixtes pour capturer la structure de dépendance dans les résidus**, **l'ajustement des les erreurs standards pour tenir compte de l'autocorrélation**
+Toutefois, une autre étude s'impose sur la compréhension des facteurs des variations des prix.
